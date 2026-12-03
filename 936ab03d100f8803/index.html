@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>净值工作台</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f5f5ef;color:#1d332e;font:15px/1.6 Inter,'PingFang SC','Microsoft YaHei',sans-serif}
+  .box{width:min(360px,86vw);padding:32px 28px;background:#fffefa;border:1px solid #d7dfd7;border-radius:12px;box-shadow:0 6px 24px rgba(18,63,54,.08)}
+  h1{font-size:18px;margin:0 0 6px}
+  p{margin:0 0 18px;color:#536862;font-size:13px}
+  label{display:block;font-size:13px;margin-bottom:6px}
+  input{width:100%;padding:10px 12px;font:inherit;border:1px solid #d7dfd7;border-radius:8px;background:#fff;box-sizing:border-box}
+  button{margin-top:14px;width:100%;padding:11px;font:inherit;font-weight:600;color:#fff;background:#123f36;border:0;border-radius:8px;cursor:pointer}
+  button:disabled{opacity:.6;cursor:wait}
+  .err{margin-top:12px;color:#a04b39;font-size:13px;min-height:1.2em}
+  .stat{margin-top:14px;color:#536862;font-size:12px}
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>净值工作台</h1>
+  <p>本页面内容已加密，请输入口令查看。</p>
+  <form id="f" autocomplete="off">
+    <label for="pw">访问口令</label>
+    <input id="pw" type="password" inputmode="numeric" autocomplete="off" autofocus>
+    <button id="go" type="submit">解锁</button>
+    <div class="err" id="err"></div>
+    <div class="stat" id="stat"></div>
+  </form>
+</div>
+<script>
+(async function(){
+  const $=id=>document.getElementById(id);
+  const url=new URL('data.bin',location.href);
+  $('f').addEventListener('submit',async function(e){
+    e.preventDefault();
+    const pw=$('pw').value;
+    if(!pw){return}
+    $('go').disabled=true;$('err').textContent='';$('stat').textContent='解密中…';
+    try{
+      const res=await fetch(url,{cache:'no-store'});
+      if(!res.ok){throw new Error('无法下载数据（HTTP '+res.status+'）')}
+      const buf=await res.arrayBuffer();
+      const u8=new Uint8Array(buf);
+      if(u8.length<33||String.fromCharCode(u8[0],u8[1],u8[2],u8[3])!=='NAVE'){
+        throw new Error('数据格式不正确');
+      }
+      const salt=u8.slice(5,21), nonce=u8.slice(21,33), ct=u8.slice(33);
+      const key=await crypto.subtle.importKey('raw',
+        await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:salt,iterations:100000},
+          await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']),
+          256),
+        'AES-GCM',false,['decrypt']);
+      const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:nonce},key,ct);
+      const html=new TextDecoder().decode(plain);
+      sessionStorage.setItem('nav_pw',pw);
+      const doc=document.open('text/html','replace');
+      doc.write(html);
+      doc.close();
+    }catch(err){
+      $('err').textContent='口令错误或数据损坏';
+      $('stat').textContent='';
+      $('go').disabled=false;
+    }
+  });
+  const saved=sessionStorage.getItem('nav_pw');
+  if(saved){$('pw').value=saved;$('f').requestSubmit();}
+  if(location.hash.length>1){
+    const hp=decodeURIComponent(location.hash.slice(1));
+    if(hp){$('pw').value=hp;history.replaceState(null,'',location.pathname);$('f').requestSubmit();}
+  }
+})();
+</script>
+</body>
+</html>
